@@ -1,0 +1,28 @@
+[Unit]
+Description=AITrend backend (Express + node:sqlite)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__APP_USER__
+WorkingDirectory=__APP_DIR__/backend
+EnvironmentFile=-__APP_DIR__/.env.local
+EnvironmentFile=-__APP_DIR__/.env.production
+Environment=NODE_ENV=production
+Environment=PORT=4100
+ExecStart=/usr/bin/node --no-warnings=ExperimentalWarning dist/index.js
+Restart=on-failure
+RestartSec=5
+# Cap the per-process resource use; Chromium child for PDF lives outside this
+# unit and is short-lived per request.
+LimitNOFILE=65535
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=__APP_DIR__/backend/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

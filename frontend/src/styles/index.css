@@ -1,0 +1,33 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+body {
+  @apply bg-notion-bg text-notion-fg;
+  font-feature-settings: 'ss01' on, 'cv11' on;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; }
+
+@layer components {
+  .nt-card {
+    @apply bg-white border border-notion-border rounded-md shadow-notion hover:bg-notion-hover transition-colors;
+  }
+  .nt-btn {
+    @apply inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded border border-notion-border hover:bg-notion-hover transition-colors;
+  }
+  .nt-btn-primary {
+    @apply inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded bg-notion-accent text-white hover:opacity-90 transition;
+  }
+  .nt-input {
+    @apply w-full px-3 py-1.5 text-sm border border-notion-border rounded focus:outline-none focus:border-notion-accent;
+  }
+  .nt-chip {
+    @apply inline-block text-xs px-2 py-0.5 rounded bg-notion-softbg text-notion-fg mr-1 mb-1;
+  }
+  .nt-divider {
+    @apply h-px bg-notion-border my-4;
+  }
+}

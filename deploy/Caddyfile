@@ -1,0 +1,40 @@
+# AITrend Caddy reverse proxy.
+# Caddy auto-issues Let's Encrypt certs once the domain points at this VM.
+
+__DOMAIN__ {
+    encode zstd gzip
+
+    # /api/* → Node backend
+    handle /api/* {
+        reverse_proxy 127.0.0.1:__BACKEND_PORT__
+    }
+
+    # /ads.txt is served by the static frontend (Vite copies public/ads.txt)
+    # Everything else → static SPA build with proper SPA fallback to index.html
+    handle {
+        root * __FRONTEND_DIST__
+        file_server
+        try_files {path} /index.html
+    }
+
+    # Reasonable caching — long for hashed assets, short for index.html
+    @hashed path_regexp ^/assets/.+\.(js|css|woff2?|png|jpg|jpeg|webp|svg)$
+    header @hashed Cache-Control "public, max-age=31536000, immutable"
+    @html path /index.html / *.html
+    header @html Cache-Control "no-cache, must-revalidate"
+
+    # Basic security headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    log {
+        output file /var/log/caddy/aitrend.log {
+            roll_size 10mb
+            roll_keep 5
+        }
+    }
+}

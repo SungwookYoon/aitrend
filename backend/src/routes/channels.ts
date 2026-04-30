@@ -1,0 +1,234 @@
+import { Router } from 'express';
+import { db } from '../db/index.js';
+import { resolveChannelByHandle, listChannelVideos } from '../services/youtube.js';
+import { fetchChannelMeta } from '../services/ytdlp.js';
+import { discoverCandidates } from '../services/channelScorer.js';
+
+export const channelsRouter = Router();
+
+channelsRouter.get('/', (_req, res) => {
+  type Row = {
+    id: string;
+    handle: string;
+    title: string;
+    thumbnail: string | null;
+    description: string | null;
+    subscriber_count: number | null;
+    channel_url: string | null;
+    meta_updated_at: string | null;
+    added_at: string;
+  };
+  const channels = db
+    .prepare(
+      `SELECT id, handle, title, thumbnail, description, subscriber_count,
+              channel_url, meta_updated_at, added_at
+       FROM channels`
+    )
+    .all() as Row[];
+
+  // Hot score: exponentially-decayed sum of recent uploads (last 7 days)
+  // Half-life ~36h means a video uploaded today carries ~3x the weight of one
+  // from 3 days ago. Channels with multiple recent uploads bubble to the top.
+  const HALF_LIFE_H = 36;
+  const WINDOW_H = 7 * 24;
+  const NOW = Date.now();
+
+  const videos = db
+    .prepare(
+      `SELECT channel_id, published_at FROM videos
+       WHERE published_at IS NOT NULL AND published_at > datetime('now','-7 days')`
+    )
+    .all() as Array<{ channel_id: string; published_at: string }>;
+
+  const scoreMap = new Map<string, { score: number; count: number; latest: number }>();
+  for (const v of videos) {
+    const t = new Date(v.published_at).getTime();
+    if (!Number.isFinite(t)) continue;
+    const hoursAgo = (NOW - t) / 3_600_000;
+    if (hoursAgo < 0 || hoursAgo > WINDOW_H) continue;
+    const w = Math.exp(-hoursAgo / HALF_LIFE_H);
+    const cur = scoreMap.get(v.channel_id) ?? { score: 0, count: 0, latest: 0 };
+    cur.score += w;
+    cur.count += 1;
+    cur.latest = Math.max(cur.latest, t);
+    scoreMap.set(v.channel_id, cur);
+  }
+
+  const ranked = channels
+    .map((c) => {
+      const s = scoreMap.get(c.id);
+      return {
+        ...c,
+        hot_score: s?.score ?? 0,
+        recent_count: s?.count ?? 0,
+        last_upload_at: s?.latest ? new Date(s.latest).toISOString() : null,
+      };
+    })
+    .sort((a, b) => {
+      if (b.hot_score !== a.hot_score) return b.hot_score - a.hot_score;
+      // Ties: more recent upload first; then alphabetical handle
+      const al = a.last_upload_at ? Date.parse(a.last_upload_at) : 0;
+      const bl = b.last_upload_at ? Date.parse(b.last_upload_at) : 0;
+      if (bl !== al) return bl - al;
+      return a.handle.localeCompare(b.handle);
+    });
+
+  res.json({ channels: ranked });
+});
+
+channelsRouter.post('/', async (req, res) => {
+  const handle = String(req.body?.handle ?? '').trim();
+  if (!handle) return res.status(400).json({ error: 'handle required' });
+
+  try {
+    const ch = await resolveChannelByHandle(handle);
+    if (!ch) return res.status(404).json({ error: 'channel not found via yt-dlp' });
+    db.prepare(
+      'INSERT OR IGNORE INTO channels (id, handle, title, thumbnail) VALUES (?, ?, ?, ?)'
+    ).run(ch.id, ch.handle, ch.title, ch.thumbnail);
+
+    // Kick off an initial 7-day crawl so the channel doesn't appear empty.
+    listChannelVideos(ch.id, 30, 7)
+      .then((videos) => {
+        const ins = db.prepare(
+          'INSERT OR REPLACE INTO videos (id, channel_id, title, thumbnail, published_at, duration_sec, description) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        const tx = db.transaction(() => {
+          for (const v of videos)
+            ins.run(
+              v.id,
+              v.channelId || ch.id,
+              v.title,
+              v.thumbnail || `/api/thumb/${v.id}`,
+              v.publishedAt || null,
+              v.durationSec || null,
+              v.description || null
+            );
+        });
+        tx();
+        console.log(`[channels] crawled ${videos.length} videos for ${ch.handle}`);
+      })
+      .catch((err) => console.warn(`[channels] initial crawl failed for ${ch.handle}:`, err.message));
+
+    res.json(ch);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+channelsRouter.delete('/:id', (req, res) => {
+  db.prepare('DELETE FROM channels WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
+});
+
+channelsRouter.get('/:id', async (req, res) => {
+  const id = req.params.id;
+  const ch = db
+    .prepare(
+      `SELECT id, handle, title, thumbnail, description, subscriber_count, channel_url, meta_updated_at, added_at
+       FROM channels WHERE id = ?`
+    )
+    .get(id) as
+    | {
+        id: string;
+        handle: string;
+        title: string;
+        thumbnail: string | null;
+        description: string | null;
+        subscriber_count: number | null;
+        channel_url: string | null;
+        meta_updated_at: string | null;
+        added_at: string;
+      }
+    | undefined;
+  if (!ch) return res.status(404).json({ error: 'channel not found' });
+
+  const stats = db
+    .prepare(
+      `SELECT COUNT(*) as videos,
+              MAX(published_at) as latest_at,
+              SUM(duration_sec) as total_seconds
+       FROM videos WHERE channel_id = ?`
+    )
+    .get(id) as { videos: number; latest_at: string | null; total_seconds: number | null };
+
+  res.json({ channel: ch, stats });
+});
+
+channelsRouter.post('/:id/refresh-meta', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const ch = db.prepare('SELECT id, handle FROM channels WHERE id = ?').get(id) as
+      | { id: string; handle: string }
+      | undefined;
+    if (!ch) return res.status(404).json({ error: 'channel not found' });
+
+    const meta = await fetchChannelMeta(ch.id);
+    if (!meta) return res.status(502).json({ error: 'yt-dlp returned no metadata' });
+
+    // Also update handle when yt-dlp returned a proper @-style one and the current
+    // value looks polluted (e.g. video URL fragment, or just the channel id).
+    const useNewHandle =
+      !!meta.handle &&
+      !/^UC[0-9A-Za-z_-]{20,}$/.test(meta.handle) &&
+      !/^watch\?|^v=|^shorts\//.test(meta.handle);
+
+    if (useNewHandle) {
+      db.prepare(
+        `UPDATE channels SET handle = ?, title = ?, thumbnail = ?, description = ?,
+                subscriber_count = ?, channel_url = ?, meta_updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`
+      ).run(
+        meta.handle,
+        meta.title || null,
+        meta.thumbnail || null,
+        meta.description || null,
+        meta.subscriberCount || null,
+        meta.channelUrl || null,
+        id
+      );
+    } else {
+      db.prepare(
+        `UPDATE channels SET title = ?, thumbnail = ?, description = ?,
+                subscriber_count = ?, channel_url = ?, meta_updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`
+      ).run(
+        meta.title || null,
+        meta.thumbnail || null,
+        meta.description || null,
+        meta.subscriberCount || null,
+        meta.channelUrl || null,
+        id
+      );
+    }
+    res.json({ ok: true, meta });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+channelsRouter.get('/:id/videos', async (req, res) => {
+  const limit = Number(req.query.limit ?? 20);
+  const { translateBatch, parseLang } = await import('../services/translate.js');
+  const lang = parseLang(req.query.lang);
+  const rows = db
+    .prepare(
+      'SELECT * FROM videos WHERE channel_id = ? ORDER BY published_at DESC LIMIT ?'
+    )
+    .all(req.params.id, limit) as Array<{ id: string; title: string; [k: string]: unknown }>;
+  if (lang !== 'ko' && rows.length) {
+    const items = rows.map((r) => ({ id: r.id, text: r.title }));
+    const translated = await translateBatch({ scope: 'video_title', lang, items });
+    const map = new Map(translated.map((t) => [t.id, t.text]));
+    for (const r of rows) r.title = map.get(r.id) ?? r.title;
+  }
+  res.json({ videos: rows });
+});
+
+channelsRouter.post('/discover', (req, res) => {
+  const keywords = (req.body?.keywords ?? []) as string[];
+  const candidates = discoverCandidates(keywords);
+  res.json({ candidates });
+});

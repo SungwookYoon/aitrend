@@ -1,0 +1,42 @@
+node_modules/
+dist/
+build/
+
+# secrets — never commit any .env variant other than the *.example templates
+.env
+.env.*
+!.env.example
+!**/.env.example
+!**/.env.production.example
+
+# local data (SQLite + generated webtoons + digests)
+data/*.db
+data/*.db-shm
+data/*.db-wal
+backend/data/
+data/webtoons/*
+!data/webtoons/.gitkeep
+
+# misc
+*.log
+.DS_Store
+.vite/
+coverage/
+.cache/
+*.pid
+*.seed
+.tmp/
+
+# editor / agent local settings
+.claude/
+.idea/
+.vscode/
+*.swp
+
+# compiled JS artifacts (we ship TS sources; production runs from dist/)
+frontend/src/**/*.js
+frontend/src/**/*.js.map
+*.tsbuildinfo
+
+# third-party reference materials (don't redistribute)
+sample/
