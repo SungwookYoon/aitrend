@@ -1,0 +1,15 @@
+[Unit]
+Description=AITrend auto-deploy: poll origin/main and run setup.sh on new commits
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=AITREND_DIR=__APP_DIR__
+Environment=AITREND_USER=__APP_USER__
+# AITREND_REPO needed by setup.sh on a fresh clone; harmless when /opt/aitrend
+# already exists.
+EnvironmentFile=-/etc/aitrend-autodeploy.env
+ExecStart=/usr/local/bin/aitrend-autodeploy
+StandardOutput=journal
+StandardError=journal

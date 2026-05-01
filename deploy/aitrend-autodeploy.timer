@@ -1,0 +1,17 @@
+[Unit]
+Description=Trigger AITrend auto-deploy every 3 minutes
+# Group with the service unit so they show up together in `systemctl list-timers`
+Requires=aitrend-autodeploy.service
+
+[Timer]
+# First check 90 seconds after boot — gives Caddy + the app time to settle
+OnBootSec=90s
+# Then poll every 3 minutes. Lower = faster deploy after push, higher = less
+# load on GitHub. 3min is a comfortable balance for a 1-VM solo deploy.
+OnUnitActiveSec=3min
+# Persist last-fire across reboots so we don't pile up missed runs
+Persistent=true
+Unit=aitrend-autodeploy.service
+
+[Install]
+WantedBy=timers.target

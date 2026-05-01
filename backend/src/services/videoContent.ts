@@ -103,7 +103,15 @@ async function doEnsureLearningContent(videoId: string): Promise<{ generated: bo
 
   if (!row?.one_line) throw new Error(`summary required first for ${videoId}`);
 
-  const isComplete = row.outline_json && row.steps_json && row.details_json && row.quiz_json;
+  // Strict completeness: each JSON column must parse to a NON-empty array.
+  // Old code treated the literal string '[]' as truthy and marked the row
+  // complete, leaving the StepsRemote / details panel permanently empty
+  // when Claude happened to return an empty section.
+  const isComplete =
+    isNonEmptyJsonArray(row.outline_json) &&
+    isNonEmptyJsonArray(row.steps_json) &&
+    isNonEmptyJsonArray(row.details_json) &&
+    isNonEmptyJsonArray(row.quiz_json);
   if (isComplete) return { generated: false };
 
   const v = db
@@ -134,6 +142,16 @@ async function doEnsureLearningContent(videoId: string): Promise<{ generated: bo
     videoId
   );
   return { generated: true };
+}
+
+function isNonEmptyJsonArray(s: string | null): boolean {
+  if (!s) return false;
+  try {
+    const parsed = JSON.parse(s);
+    return Array.isArray(parsed) && parsed.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** Full pipeline: summary then learning content. Each step skipped if cached. */

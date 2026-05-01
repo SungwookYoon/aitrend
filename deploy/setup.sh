@@ -107,6 +107,12 @@ echo "==> Installing systemd service"
 install -m 0644 "$APP_DIR/deploy/aitrend.service" /etc/systemd/system/aitrend.service
 sed -i "s|__APP_USER__|$APP_USER|g; s|__APP_DIR__|$APP_DIR|g" /etc/systemd/system/aitrend.service
 
+echo "==> Installing auto-deploy timer (polls origin/main every 3 min)"
+install -m 0755 "$APP_DIR/deploy/auto-deploy.sh" /usr/local/bin/aitrend-autodeploy
+install -m 0644 "$APP_DIR/deploy/aitrend-autodeploy.service" /etc/systemd/system/aitrend-autodeploy.service
+install -m 0644 "$APP_DIR/deploy/aitrend-autodeploy.timer"   /etc/systemd/system/aitrend-autodeploy.timer
+sed -i "s|__APP_USER__|$APP_USER|g; s|__APP_DIR__|$APP_DIR|g" /etc/systemd/system/aitrend-autodeploy.service
+
 echo "==> Installing Caddyfile (domain: ${DOMAIN:-not-set})"
 if [[ -n "$DOMAIN" ]]; then
   CADDY_TARGET="$DOMAIN"
@@ -120,6 +126,7 @@ systemctl daemon-reload
 systemctl enable aitrend.service
 systemctl restart aitrend.service
 systemctl restart caddy
+systemctl enable --now aitrend-autodeploy.timer
 
 echo
 echo "==> Deployed. Status:"
