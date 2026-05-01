@@ -75,6 +75,11 @@ export type Channel = {
   recent_count?: number;
   /** ISO timestamp of the latest upload in the last 7 days. */
   last_upload_at?: string | null;
+  /** First user to register this channel — null = system seed. */
+  discovered_by?: string | null;
+  discovered_at?: string | null;
+  discoverer_name?: string | null;
+  discoverer_picture?: string | null;
 };
 
 export type ChannelDetail = {
@@ -86,11 +91,17 @@ export type Video = {
   id: string;
   channel_id: string;
   channel_title?: string;
+  channel_handle?: string;
   title: string;
   thumbnail: string | null;
   published_at: string | null;
   duration_sec: number | null;
   description: string | null;
+  /** First user to surface this video — inherited from the channel's discoverer. */
+  discovered_by?: string | null;
+  discovered_at?: string | null;
+  discoverer_name?: string | null;
+  discoverer_picture?: string | null;
 };
 
 export type Summary = {
@@ -329,6 +340,35 @@ export const api = {
         `/webtoon/videos/${videoId}/webtoon`,
         { method: 'POST', body: JSON.stringify({ panels, style }) }
       ),
+  },
+  discoverers: {
+    list: () =>
+      req<{
+        leaders: Array<{
+          userId: string;
+          name: string | null;
+          picture: string | null;
+          channelCount: number;
+          videoCount: number;
+          digestPicks: number;
+          awards: Array<'scout' | 'curator' | 'trendsetter' | 'whisperer'>;
+        }>;
+      }>('/discoverers'),
+    get: (userId: string) =>
+      req<{
+        user: { id: string; name: string | null; picture: string | null };
+        channels: Array<{ id: string; handle: string; title: string; thumbnail: string | null; discovered_at: string }>;
+        videos: Array<{
+          id: string;
+          title: string;
+          thumbnail: string | null;
+          published_at: string | null;
+          discovered_at: string;
+          channel_title: string | null;
+          channel_handle: string | null;
+        }>;
+        awards: Array<'scout' | 'curator' | 'trendsetter' | 'whisperer'>;
+      }>(`/discoverers/${userId}`),
   },
   report: {
     download: async (params: {

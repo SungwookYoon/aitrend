@@ -109,6 +109,15 @@ ensureColumn('users', 'password_hash', 'TEXT');
 ensureColumn('users', 'is_pro', 'INTEGER DEFAULT 0');
 ensureColumn('users', 'pro_until', 'TEXT'); // ISO date when subscription expires (null = lifetime/none)
 
+// Discoverer attribution. Whoever first surfaced a channel/video on the platform
+// gets permanent credit — used for the discoverer leaderboard and badges.
+ensureColumn('channels', 'discovered_by', 'TEXT');   // user id, null = system seed
+ensureColumn('channels', 'discovered_at', 'TEXT');
+ensureColumn('videos',   'discovered_by', 'TEXT');
+ensureColumn('videos',   'discovered_at', 'TEXT');
+raw.exec('CREATE INDEX IF NOT EXISTS idx_channels_discoverer ON channels(discovered_by)');
+raw.exec('CREATE INDEX IF NOT EXISTS idx_videos_discoverer ON videos(discovered_by)');
+
 /**
  * Thin compatibility wrapper around node:sqlite that mirrors the small subset
  * of better-sqlite3 we actually use: prepare(...).run/get/all and a transaction

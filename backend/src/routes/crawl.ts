@@ -115,21 +115,49 @@ async function runCrawlAll(channels: Row[], sinceDays: number, limit: number) {
 async function crawlOne(ch: Row, sinceDays: number, limit: number) {
   // yt-dlp uses channel URL/id. We pass the stored channel id (UC...).
   const videos = await listChannelVideos(ch.id, limit, sinceDays);
+
+  // New videos inherit the channel's discoverer. Existing rows keep their original
+  // credit untouched — INSERT OR IGNORE is the safety belt, the UPDATE only
+  // refreshes mutable metadata (title can change, thumbnail can rotate, etc.).
+  const channelRow = db
+    .prepare('SELECT discovered_by FROM channels WHERE id = ?')
+    .get(ch.id) as { discovered_by: string | null } | undefined;
+  const discovererId = channelRow?.discovered_by ?? null;
+  const now = new Date().toISOString();
+
   let inserted = 0;
   const ins = db.prepare(
-    'INSERT OR REPLACE INTO videos (id, channel_id, title, thumbnail, published_at, duration_sec, description) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    `INSERT OR IGNORE INTO videos
+     (id, channel_id, title, thumbnail, published_at, duration_sec, description, discovered_by, discovered_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const upd = db.prepare(
+    `UPDATE videos SET title = ?, thumbnail = ?, published_at = ?, duration_sec = ?, description = ?
+     WHERE id = ?`
   );
   const tx = db.transaction(() => {
     for (const v of videos) {
-      ins.run(
+      const r = ins.run(
         v.id,
         v.channelId || ch.id,
         v.title,
         v.thumbnail || `/api/thumb/${v.id}`,
         v.publishedAt || null,
         v.durationSec || null,
-        v.description || null
+        v.description || null,
+        discovererId,
+        now
       );
+      if (r.changes === 0) {
+        upd.run(
+          v.title,
+          v.thumbnail || `/api/thumb/${v.id}`,
+          v.publishedAt || null,
+          v.durationSec || null,
+          v.description || null,
+          v.id
+        );
+      }
       inserted++;
     }
   });

@@ -314,3 +314,10 @@ export const CompassIcon = ({ size, ...rest }: IconProps) => (
     <polygon points="14.5 9.5 9.5 11 9.5 14.5 14.5 13 14.5 9.5" fill="currentColor" stroke="none" opacity="0.7" />
   </svg>
 );
+
+export const TrophyIcon = ({ size, ...rest }: IconProps) => (
+  <svg {...base(size)} {...rest}>
+    <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" />
+    <path d="M17 4h3v3a3 3 0 0 1-3 3M7 4H4v3a3 3 0 0 0 3 3" />
+  </svg>
+);

@@ -17,6 +17,7 @@ import { StepsRemote, useStepsRemoteVisible } from '../components/StepsRemote';
 import { AdSlot } from '../components/AdSlot';
 import { AD_SLOTS } from '../components/adSlots';
 import { PageSkeleton } from '../components/Loading';
+import { DiscovererBadge } from '../components/DiscovererBadge';
 import {
   ArrowLeftIcon,
   PinIcon,
@@ -219,10 +220,16 @@ export function VideoPage() {
 
       <header className="mb-5">
         <h1 className="text-2xl font-bold leading-tight mb-2">{video.title}</h1>
-        <div className="text-sm text-notion-sub flex flex-wrap gap-x-3 gap-y-1">
+        <div className="text-sm text-notion-sub flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>{video.channel_title}</span>
           {video.published_at && <span>· {video.published_at.slice(0, 10)}</span>}
           {video.duration_sec ? <span>· {fmtDur(video.duration_sec)}</span> : null}
+          <DiscovererBadge
+            userId={video.discovered_by}
+            name={video.discoverer_name}
+            picture={video.discoverer_picture}
+            compact
+          />
         </div>
         {content?.hashtags?.length ? (
           <div className="mt-3">

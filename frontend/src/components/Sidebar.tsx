@@ -14,6 +14,7 @@ import {
   FireIcon,
   ReportIcon,
   ChartIcon,
+  TrophyIcon,
 } from './icons';
 
 export function Sidebar() {
@@ -101,6 +102,7 @@ export function Sidebar() {
       <NavItem to="/digests" icon={<ReportIcon size={16} />} label={t('nav.digests')} />
       <NavItem to="/pins" icon={<PinIcon size={16} />} label={t('nav.pins')} />
       <NavItem to="/sustainability" icon={<ChartIcon size={16} />} label={t('nav.sustainability')} />
+      <NavItem to="/discoverers" icon={<TrophyIcon size={16} />} label={t('nav.discoverers')} />
 
       <button
         onClick={crawl}

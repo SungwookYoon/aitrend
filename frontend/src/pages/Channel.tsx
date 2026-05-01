@@ -7,6 +7,7 @@ import { ArrowLeftIcon, RefreshIcon, ChannelIcon } from '../components/icons';
 import { AdSlot } from '../components/AdSlot';
 import { AD_SLOTS } from '../components/adSlots';
 import { PageSkeleton, Spinner } from '../components/Loading';
+import { DiscovererBadge } from '../components/DiscovererBadge';
 
 export function ChannelPage() {
   const { id } = useParams();
@@ -115,6 +116,11 @@ export function ChannelPage() {
                 · {t('channel.visit_youtube')}
               </a>
             )}
+            <DiscovererBadge
+              userId={channel.discovered_by}
+              name={channel.discoverer_name}
+              picture={channel.discoverer_picture}
+            />
           </div>
 
           {channel.description ? (

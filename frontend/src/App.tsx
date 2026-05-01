@@ -10,6 +10,8 @@ import { PinsPage } from './pages/Pins';
 import { DigestsPage } from './pages/Digests';
 import { DigestDetailPage } from './pages/DigestDetail';
 import { SustainabilityPage } from './pages/Sustainability';
+import { DiscoverersPage } from './pages/Discoverers';
+import { DiscovererProfilePage } from './pages/DiscovererProfile';
 import { api } from './api/client';
 import { GlobalPlayer } from './components/GlobalPlayer';
 
@@ -139,6 +141,8 @@ export default function App() {
               <Route path="/digests" element={<DigestsPage />} />
               <Route path="/digests/:id" element={<DigestDetailPage />} />
               <Route path="/sustainability" element={<SustainabilityPage />} />
+              <Route path="/discoverers" element={<DiscoverersPage />} />
+              <Route path="/discoverers/:userId" element={<DiscovererProfilePage />} />
               <Route path="/channel/:id" element={<ChannelPage />} />
               <Route path="/video/:id" element={<VideoPage />} />
             </Routes>

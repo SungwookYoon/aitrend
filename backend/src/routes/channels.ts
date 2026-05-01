@@ -3,6 +3,7 @@ import { db } from '../db/index.js';
 import { resolveChannelByHandle, listChannelVideos } from '../services/youtube.js';
 import { fetchChannelMeta } from '../services/ytdlp.js';
 import { discoverCandidates } from '../services/channelScorer.js';
+import { attachUser } from '../middleware/auth.js';
 
 export const channelsRouter = Router();
 
@@ -76,34 +77,69 @@ channelsRouter.get('/', (_req, res) => {
   res.json({ channels: ranked });
 });
 
-channelsRouter.post('/', async (req, res) => {
+channelsRouter.post('/', attachUser, async (req, res) => {
   const handle = String(req.body?.handle ?? '').trim();
   if (!handle) return res.status(400).json({ error: 'handle required' });
+  const discovererId = (req as { user?: { id: string } }).user?.id ?? null;
 
   try {
     const ch = await resolveChannelByHandle(handle);
     if (!ch) return res.status(404).json({ error: 'channel not found via yt-dlp' });
+
+    // INSERT OR IGNORE — only the *first* registration gets discoverer credit.
+    // Subsequent re-adds of the same handle are no-ops, preserving original credit.
+    const now = new Date().toISOString();
     db.prepare(
-      'INSERT OR IGNORE INTO channels (id, handle, title, thumbnail) VALUES (?, ?, ?, ?)'
-    ).run(ch.id, ch.handle, ch.title, ch.thumbnail);
+      `INSERT OR IGNORE INTO channels (id, handle, title, thumbnail, discovered_by, discovered_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(ch.id, ch.handle, ch.title, ch.thumbnail, discovererId, now);
+
+    // Resolve the channel's effective discoverer — could be the current request,
+    // an earlier user, or null (system seed). Videos from this channel inherit it.
+    const channelRow = db
+      .prepare('SELECT discovered_by FROM channels WHERE id = ?')
+      .get(ch.id) as { discovered_by: string | null } | undefined;
+    const inheritedDiscovererId = channelRow?.discovered_by ?? null;
 
     // Kick off an initial 7-day crawl so the channel doesn't appear empty.
     listChannelVideos(ch.id, 30, 7)
       .then((videos) => {
         const ins = db.prepare(
-          'INSERT OR REPLACE INTO videos (id, channel_id, title, thumbnail, published_at, duration_sec, description) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          `INSERT OR IGNORE INTO videos
+           (id, channel_id, title, thumbnail, published_at, duration_sec, description, discovered_by, discovered_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        );
+        const upd = db.prepare(
+          `UPDATE videos SET title = ?, thumbnail = ?, published_at = ?, duration_sec = ?, description = ?
+           WHERE id = ?`
         );
         const tx = db.transaction(() => {
-          for (const v of videos)
-            ins.run(
+          for (const v of videos) {
+            const r = ins.run(
               v.id,
               v.channelId || ch.id,
               v.title,
               v.thumbnail || `/api/thumb/${v.id}`,
               v.publishedAt || null,
               v.durationSec || null,
-              v.description || null
+              v.description || null,
+              inheritedDiscovererId,
+              now
             );
+            // If the row already existed, INSERT OR IGNORE is a no-op — still
+            // refresh metadata (title/thumbnail can change) without touching
+            // the original discoverer credit.
+            if (r.changes === 0) {
+              upd.run(
+                v.title,
+                v.thumbnail || `/api/thumb/${v.id}`,
+                v.publishedAt || null,
+                v.durationSec || null,
+                v.description || null,
+                v.id
+              );
+            }
+          }
         });
         tx();
         console.log(`[channels] crawled ${videos.length} videos for ${ch.handle}`);
@@ -126,8 +162,13 @@ channelsRouter.get('/:id', async (req, res) => {
   const id = req.params.id;
   const ch = db
     .prepare(
-      `SELECT id, handle, title, thumbnail, description, subscriber_count, channel_url, meta_updated_at, added_at
-       FROM channels WHERE id = ?`
+      `SELECT c.id, c.handle, c.title, c.thumbnail, c.description, c.subscriber_count,
+              c.channel_url, c.meta_updated_at, c.added_at,
+              c.discovered_by, c.discovered_at,
+              u.name as discoverer_name, u.picture as discoverer_picture
+       FROM channels c
+       LEFT JOIN users u ON u.id = c.discovered_by
+       WHERE c.id = ?`
     )
     .get(id) as
     | {
@@ -140,6 +181,10 @@ channelsRouter.get('/:id', async (req, res) => {
         channel_url: string | null;
         meta_updated_at: string | null;
         added_at: string;
+        discovered_by: string | null;
+        discovered_at: string | null;
+        discoverer_name: string | null;
+        discoverer_picture: string | null;
       }
     | undefined;
   if (!ch) return res.status(404).json({ error: 'channel not found' });

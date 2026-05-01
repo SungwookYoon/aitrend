@@ -49,8 +49,11 @@ videosRouter.get('/:id', async (req, res) => {
   const lang = parseLang(req.query.lang);
   const row = db
     .prepare(
-      `SELECT v.*, c.title as channel_title, c.handle as channel_handle
-       FROM videos v LEFT JOIN channels c ON c.id = v.channel_id
+      `SELECT v.*, c.title as channel_title, c.handle as channel_handle,
+              u.name as discoverer_name, u.picture as discoverer_picture
+       FROM videos v
+       LEFT JOIN channels c ON c.id = v.channel_id
+       LEFT JOIN users u ON u.id = v.discovered_by
        WHERE v.id = ?`
     )
     .get(req.params.id) as { id: string; title: string; [k: string]: unknown } | undefined;
