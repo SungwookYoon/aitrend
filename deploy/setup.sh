@@ -19,8 +19,11 @@ DOMAIN="${AITREND_DOMAIN:-}"
 APP_USER="${AITREND_USER:-aitrend}"
 APP_DIR="/opt/aitrend"
 
-if [[ -z "$REPO" ]]; then
-  echo "ERROR: AITREND_REPO is required (git URL of your aitrend repo)"
+# REPO is only needed for the *first* clone. Re-runs (including the auto-deploy
+# timer) operate on the existing checkout and use whatever origin URL is already
+# configured — so AITREND_REPO becomes optional once /opt/aitrend exists.
+if [[ -z "$REPO" && ! -d "$APP_DIR/.git" ]]; then
+  echo "ERROR: AITREND_REPO is required (git URL) for the first install"
   exit 1
 fi
 
