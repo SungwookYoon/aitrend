@@ -13,13 +13,30 @@ function resolveLang(code: string | undefined): Lang {
 /**
  * Read-aloud control for any text payload — uses the browser's native
  * SpeechSynthesis (free). Renders a small 3-state button: idle → speaking → paused.
+ *
+ * Multilingual: picks up the active i18n language and routes to the matching
+ * installed voice (Korean / English / Japanese). When a `lang` prop is passed
+ * explicitly it overrides the i18n language — useful for reading the original
+ * source text aloud while the UI is in a different language.
  */
-export function SpeakButton({ text, label }: { text: string; label?: string }) {
+export function SpeakButton({
+  text,
+  label,
+  lang: forcedLang,
+}: {
+  text: string;
+  label?: string;
+  lang?: Lang;
+}) {
   const { t, i18n } = useTranslation();
   const tts = useTTS();
   if (!tts.supported) return null;
 
-  const lang = resolveLang(i18n.resolvedLanguage);
+  const lang: Lang = forcedLang ?? resolveLang(i18n.resolvedLanguage);
+  const voice = tts.voiceByLang[lang];
+  // No voice for this language at all — most often Linux + Chromium without
+  // Google's cloud voices loaded. Hide rather than play robotic eSpeak.
+  if (!voice) return null;
 
   const onClick = () => {
     if (tts.speaking && !tts.paused) {
@@ -31,6 +48,11 @@ export function SpeakButton({ text, label }: { text: string; label?: string }) {
     }
   };
 
+  // Tooltip exposes the picked voice — useful for debugging quality issues
+  // ("why does my Korean sound robotic?" → check which voice is selected)
+  const titleBase = tts.speaking && !tts.paused ? t('tts.pause') : t('tts.play');
+  const titleSuffix = `${voice.name} (${voice.lang})`;
+
   return (
     <div className="inline-flex items-center gap-1">
       <button
@@ -38,7 +60,7 @@ export function SpeakButton({ text, label }: { text: string; label?: string }) {
         onClick={onClick}
         className="inline-flex items-center gap-1 px-2 py-1 rounded border border-notion-border text-xs hover:bg-notion-hover transition-colors"
         aria-label={tts.speaking && !tts.paused ? 'pause' : 'play'}
-        title={tts.speaking && !tts.paused ? t('tts.pause') : t('tts.play')}
+        title={`${titleBase} — ${titleSuffix}`}
       >
         {tts.speaking && !tts.paused ? (
           <PauseIcon size={12} />
