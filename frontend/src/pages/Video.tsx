@@ -16,6 +16,7 @@ import { AdminWebtoon } from '../components/AdminWebtoon';
 import { StepsRemote, useStepsRemoteVisible } from '../components/StepsRemote';
 import { AdSlot } from '../components/AdSlot';
 import { AD_SLOTS } from '../components/adSlots';
+import { PageSkeleton } from '../components/Loading';
 import {
   ArrowLeftIcon,
   PinIcon,
@@ -197,7 +198,7 @@ export function VideoPage() {
     );
   }
   if (loading || !video) {
-    return <div className="p-6 text-sm text-notion-sub">{t('common.loading')}</div>;
+    return <PageSkeleton />;
   }
 
   return (

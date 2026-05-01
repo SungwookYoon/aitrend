@@ -3,6 +3,7 @@ import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../store/authStore';
 import { CloseIcon } from './icons';
+import { Spinner } from './Loading';
 
 const GOOGLE_CLIENT_ID =
   (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || '';
@@ -193,11 +194,16 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
             disabled={busy}
             className="nt-btn-primary w-full justify-center disabled:opacity-60"
           >
-            {busy
-              ? t('common.loading')
-              : mode === 'signin'
-                ? t('auth.sign_in')
-                : t('auth.sign_up')}
+            {busy ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Spinner size={14} />
+                {t('common.loading')}
+              </span>
+            ) : mode === 'signin' ? (
+              t('auth.sign_in')
+            ) : (
+              t('auth.sign_up')
+            )}
           </button>
         </form>
 

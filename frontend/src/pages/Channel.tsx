@@ -6,6 +6,7 @@ import { VideoCard } from '../components/VideoCard';
 import { ArrowLeftIcon, RefreshIcon, ChannelIcon } from '../components/icons';
 import { AdSlot } from '../components/AdSlot';
 import { AD_SLOTS } from '../components/adSlots';
+import { PageSkeleton, Spinner } from '../components/Loading';
 
 export function ChannelPage() {
   const { id } = useParams();
@@ -54,8 +55,7 @@ export function ChannelPage() {
     }
   }
 
-  if (!detail)
-    return <div className="p-6 text-sm text-notion-sub">{t('common.loading')}</div>;
+  if (!detail) return <PageSkeleton />;
 
   const { channel, stats } = detail;
   const subs = channel.subscriber_count ?? 0;

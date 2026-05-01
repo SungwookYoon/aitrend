@@ -142,6 +142,10 @@
   "crawl.refresh": "直近30日をクロール",
   "crawl.running": "クロール中...",
   "crawl.done": "{{n}}本更新",
+  "summary.phase.transcript": "字幕を取得中...",
+  "summary.phase.summarize": "Claudeで要点を生成中...",
+  "summary.phase.outline": "学習アウトライン作成中...",
+  "summary.phase.almost": "もう少しです...",
   "crawl.progress": "クロール中 {{done}}/{{total}} — {{current}}",
   "crawl.timeout": "ポーリングを中断しました（時間超過）。バックエンドは継続中です。"
 }

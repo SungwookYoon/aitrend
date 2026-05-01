@@ -4,6 +4,7 @@ import { api, type Summary } from '../api/client';
 import { RefreshIcon, LightbulbIcon } from './icons';
 import { useAuthStore } from '../store/authStore';
 import { SpeakButton } from './SpeakButton';
+import { PhasedProgress, Spinner } from './Loading';
 
 export function SummaryPanel({ videoId }: { videoId: string }) {
   const { t } = useTranslation();
@@ -53,12 +54,22 @@ export function SummaryPanel({ videoId }: { videoId: string }) {
         <div className="flex items-center gap-1.5">
           {speakText && <SpeakButton text={speakText} />}
           <button className="nt-btn text-xs" onClick={refresh} disabled={loading}>
-            <RefreshIcon size={14} />
+            {loading ? <Spinner size={14} /> : <RefreshIcon size={14} />}
             {t('common.refresh')}
           </button>
         </div>
       </div>
-      {loading && !data && <div className="text-sm text-notion-sub">{t('common.loading')}</div>}
+      {loading && !data && (
+        <PhasedProgress
+          className="my-4"
+          phases={[
+            t('summary.phase.transcript'),
+            t('summary.phase.summarize'),
+            t('summary.phase.outline'),
+            t('summary.phase.almost'),
+          ]}
+        />
+      )}
       {data && (
         <>
           {/* Editor's note — visible to everyone, editable by admin */}

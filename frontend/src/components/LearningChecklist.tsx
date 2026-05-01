@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, type LearningItem } from '../api/client';
 import { BookOpenIcon, CheckIcon, PlusIcon } from './icons';
+import { Spinner } from './Loading';
 
 export function LearningChecklist({ videoId }: { videoId: string }) {
   const { t, i18n } = useTranslation();
@@ -64,8 +65,15 @@ export function LearningChecklist({ videoId }: { videoId: string }) {
       )}
 
       {!total && (
-        <div className="text-sm text-notion-sub">
-          {busy ? t('common.loading') : t('common.empty')}
+        <div className="text-sm text-notion-sub flex items-center gap-2">
+          {busy ? (
+            <>
+              <Spinner size={14} />
+              {t('common.loading')}
+            </>
+          ) : (
+            t('common.empty')
+          )}
         </div>
       )}
 

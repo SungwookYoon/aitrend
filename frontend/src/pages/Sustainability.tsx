@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import { api } from '../api/client';
 import { ChartIcon } from '../components/icons';
+import { PageSkeleton } from '../components/Loading';
 
 type Data = Awaited<ReturnType<typeof api.stats.sustainability>>;
 
@@ -24,7 +25,7 @@ export function SustainabilityPage() {
     api.stats.sustainability().then(setData);
   }, []);
 
-  if (!data) return <div className="p-6 text-sm text-notion-sub">{t('common.loading')}</div>;
+  if (!data) return <PageSkeleton />;
 
   const { totals, series, ops } = data;
 

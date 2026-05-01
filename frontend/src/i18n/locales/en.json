@@ -142,6 +142,10 @@
   "crawl.refresh": "Crawl last 30 days",
   "crawl.running": "Crawling...",
   "crawl.done": "{{n}} videos updated",
+  "summary.phase.transcript": "Fetching transcript...",
+  "summary.phase.summarize": "Asking Claude for the key takeaways...",
+  "summary.phase.outline": "Building the learning outline...",
+  "summary.phase.almost": "Almost there...",
   "crawl.progress": "Crawling {{done}}/{{total}} — {{current}}",
   "crawl.timeout": "Polling stopped — taking too long. Backend is still running."
 }

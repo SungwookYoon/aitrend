@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import { ArrowLeftIcon } from '../components/icons';
 import { VideoCard } from '../components/VideoCard';
+import { PageSkeleton } from '../components/Loading';
 import type { Video } from '../api/client';
 
 export function DigestDetailPage() {
@@ -17,7 +18,7 @@ export function DigestDetailPage() {
     api.digests.get(id).then(setData).catch(() => setData(null));
   }, [id]);
 
-  if (!data) return <div className="p-6 text-sm text-notion-sub">{t('common.loading')}</div>;
+  if (!data) return <PageSkeleton />;
 
   const channelVideos: Video[] = data.videos.map((v) => ({
     id: v.id,
