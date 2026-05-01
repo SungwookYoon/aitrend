@@ -141,5 +141,7 @@
   "channel.add_placeholder": "ハンドル (@codeold)",
   "crawl.refresh": "直近30日をクロール",
   "crawl.running": "クロール中...",
-  "crawl.done": "{{n}}本更新"
+  "crawl.done": "{{n}}本更新",
+  "crawl.progress": "クロール中 {{done}}/{{total}} — {{current}}",
+  "crawl.timeout": "ポーリングを中断しました（時間超過）。バックエンドは継続中です。"
 }

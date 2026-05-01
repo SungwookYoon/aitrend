@@ -6,29 +6,81 @@ export const crawlRouter = Router();
 
 type Row = { id: string; handle: string; title: string };
 
-crawlRouter.post('/', async (req, res) => {
-  const sinceDays = clampInt(req.body?.sinceDays, 1, 30, 7);
-  const limit = clampInt(req.body?.limit, 1, 50, 30);
+type CrawlChannelResult = {
+  channelId: string;
+  handle: string;
+  inserted: number;
+  total: number;
+  error?: string;
+};
 
-  const channels = db.prepare('SELECT id, handle, title FROM channels').all() as Row[];
-  const result: Array<{ channelId: string; handle: string; inserted: number; total: number; error?: string }> = [];
+type CrawlState = {
+  running: boolean;
+  sinceDays: number;
+  limit: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  completed: number;
+  total: number;
+  current: string | null;
+  results: CrawlChannelResult[];
+  error: string | null;
+};
 
-  for (const ch of channels) {
-    try {
-      const r = await crawlOne(ch, sinceDays, limit);
-      result.push({ channelId: ch.id, handle: ch.handle, inserted: r.inserted, total: r.total });
-    } catch (err) {
-      result.push({
-        channelId: ch.id,
-        handle: ch.handle,
-        inserted: 0,
-        total: 0,
-        error: (err as Error).message,
-      });
-    }
+const state: CrawlState = {
+  running: false,
+  sinceDays: 0,
+  limit: 0,
+  startedAt: null,
+  finishedAt: null,
+  completed: 0,
+  total: 0,
+  current: null,
+  results: [],
+  error: null,
+};
+
+crawlRouter.post('/', (req, res) => {
+  if (state.running) {
+    return res.status(409).json({ error: 'crawl already running', state });
   }
 
-  res.json({ sinceDays, channels: result });
+  const sinceDays = clampInt(req.body?.sinceDays, 1, 30, 7);
+  const limit = clampInt(req.body?.limit, 1, 50, 30);
+  const channels = db.prepare('SELECT id, handle, title FROM channels').all() as Row[];
+
+  state.running = true;
+  state.sinceDays = sinceDays;
+  state.limit = limit;
+  state.startedAt = new Date().toISOString();
+  state.finishedAt = null;
+  state.completed = 0;
+  state.total = channels.length;
+  state.current = null;
+  state.results = [];
+  state.error = null;
+
+  setImmediate(() => {
+    runCrawlAll(channels, sinceDays, limit).catch((err) => {
+      state.error = (err as Error).message;
+    }).finally(() => {
+      state.running = false;
+      state.current = null;
+      state.finishedAt = new Date().toISOString();
+    });
+  });
+
+  res.status(202).json({
+    started: true,
+    sinceDays,
+    limit,
+    total: channels.length,
+    statusUrl: '/api/crawl/status',
+  });
+});
+
+crawlRouter.get('/status', (_req, res) => {
+  res.json(state);
 });
 
 crawlRouter.post('/channel/:id', async (req, res) => {
@@ -43,6 +95,22 @@ crawlRouter.post('/channel/:id', async (req, res) => {
     res.status(500).json({ error: (err as Error).message });
   }
 });
+
+async function runCrawlAll(channels: Row[], sinceDays: number, limit: number) {
+  for (const ch of channels) {
+    state.current = ch.handle;
+    try {
+      const r = await crawlOne(ch, sinceDays, limit);
+      state.results.push({ channelId: ch.id, handle: ch.handle, inserted: r.inserted, total: r.total });
+      console.log(`[crawl] ${ch.handle}: ${r.inserted}/${r.total} inserted`);
+    } catch (err) {
+      const msg = (err as Error).message;
+      state.results.push({ channelId: ch.id, handle: ch.handle, inserted: 0, total: 0, error: msg });
+      console.warn(`[crawl] ${ch.handle} failed:`, msg);
+    }
+    state.completed++;
+  }
+}
 
 async function crawlOne(ch: Row, sinceDays: number, limit: number) {
   // yt-dlp uses channel URL/id. We pass the stored channel id (UC...).

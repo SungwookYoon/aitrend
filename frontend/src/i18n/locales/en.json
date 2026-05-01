@@ -141,5 +141,7 @@
   "channel.add_placeholder": "Channel handle (@codeold)",
   "crawl.refresh": "Crawl last 30 days",
   "crawl.running": "Crawling...",
-  "crawl.done": "{{n}} videos updated"
+  "crawl.done": "{{n}} videos updated",
+  "crawl.progress": "Crawling {{done}}/{{total}} — {{current}}",
+  "crawl.timeout": "Polling stopped — taking too long. Backend is still running."
 }

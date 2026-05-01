@@ -55,16 +55,42 @@ export function Sidebar() {
     setCrawling(true);
     setCrawlMsg('');
     try {
-      const r = await api.crawl.all(30);
-      const total = r.channels.reduce((s, c) => s + (c.inserted ?? 0), 0);
-      setCrawlMsg(t('crawl.done', { n: total }));
-      // Notify other components a refresh just happened
-      window.dispatchEvent(new CustomEvent('aitrend:crawled'));
+      try {
+        await api.crawl.all(30, 40);
+      } catch (e) {
+        // 409 means a crawl is already running — fall through to polling.
+        if (!/409/.test((e as Error).message)) throw e;
+      }
+      // Poll status until the background job finishes.
+      const POLL_MS = 3000;
+      const POLL_TIMEOUT_MS = 20 * 60 * 1000;
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < POLL_TIMEOUT_MS) {
+        const s = await api.crawl.status();
+        if (s.running) {
+          setCrawlMsg(t('crawl.progress', {
+            current: s.current ?? '',
+            done: s.completed,
+            total: s.total,
+          }));
+          await new Promise((r) => setTimeout(r, POLL_MS));
+          continue;
+        }
+        if (s.error) {
+          setCrawlMsg(s.error);
+        } else {
+          const total = s.results.reduce((sum, c) => sum + (c.inserted ?? 0), 0);
+          setCrawlMsg(t('crawl.done', { n: total }));
+        }
+        window.dispatchEvent(new CustomEvent('aitrend:crawled'));
+        return;
+      }
+      setCrawlMsg(t('crawl.timeout'));
     } catch (e) {
       setCrawlMsg((e as Error).message);
     } finally {
       setCrawling(false);
-      setTimeout(() => setCrawlMsg(''), 5000);
+      setTimeout(() => setCrawlMsg(''), 8000);
     }
   }
 

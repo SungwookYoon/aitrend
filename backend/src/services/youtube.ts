@@ -4,6 +4,7 @@ import {
   type YtChannelInfo,
   type YtVideoInfo,
 } from './ytdlp.js';
+import { listRecentVideosRss } from './youtubeRss.js';
 
 export type YtChannel = {
   id: string;
@@ -18,7 +19,7 @@ export type YtVideo = {
   title: string;
   thumbnail: string;
   publishedAt: string;
-  durationSec: number;
+  durationSec: number; // 0 when unknown (RSS path); filled later by transcript pipeline
   description: string;
 };
 
@@ -38,6 +39,27 @@ export async function listChannelVideos(
   limit = 30,
   sinceDays = 7
 ): Promise<YtVideo[]> {
+  // Primary path: RSS feed. yt-dlp gets blocked on cloud IPs by YouTube's bot
+  // detection; the public Atom feed has no such restriction.
+  try {
+    const rss = await listRecentVideosRss(channelId, sinceDays, limit);
+    if (rss.length) {
+      return rss.map((v) => ({
+        id: v.id,
+        channelId: v.channelId,
+        title: v.title,
+        thumbnail: v.thumbnail,
+        publishedAt: v.publishedAt,
+        durationSec: 0,
+        description: v.description,
+      }));
+    }
+  } catch (err) {
+    console.warn(`[youtube] RSS failed for ${channelId}, falling back to yt-dlp:`, (err as Error).message);
+  }
+
+  // Fallback: yt-dlp. Useful in dev (residential IP) or if RSS ever returns
+  // empty (e.g. brand-new channel before the feed catches up).
   const items: YtVideoInfo[] = await listRecentVideosYtdlp(channelId, sinceDays, limit);
   return items.map((v) => ({
     id: v.id,

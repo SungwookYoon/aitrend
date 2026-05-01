@@ -295,11 +295,24 @@ export const api = {
       }),
   },
   crawl: {
-    all: (sinceDays = 7) =>
-      req<{ sinceDays: number; channels: Array<{ channelId: string; handle: string; inserted: number; total: number; error?: string }> }>(
+    all: (sinceDays = 7, limit = 30) =>
+      req<{ started: boolean; sinceDays: number; limit: number; total: number; statusUrl: string }>(
         '/crawl',
-        { method: 'POST', body: JSON.stringify({ sinceDays }) }
+        { method: 'POST', body: JSON.stringify({ sinceDays, limit }) }
       ),
+    status: () =>
+      req<{
+        running: boolean;
+        sinceDays: number;
+        limit: number;
+        startedAt: string | null;
+        finishedAt: string | null;
+        completed: number;
+        total: number;
+        current: string | null;
+        results: Array<{ channelId: string; handle: string; inserted: number; total: number; error?: string }>;
+        error: string | null;
+      }>('/crawl/status'),
     channel: (channelId: string, sinceDays = 7) =>
       req<{ channelId: string; inserted: number; total: number }>(
         `/crawl/channel/${channelId}`,
