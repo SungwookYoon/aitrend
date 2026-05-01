@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch --no-warnings=ExperimentalWarning src/index.ts",
-    "build": "tsc -p .",
+    "build": "tsc -p . && npm run copy-assets",
+    "copy-assets": "node -e \"const fs=require('fs'),p=require('path');const src=p.join('src','db','schema.sql');const dst=p.join('dist','db','schema.sql');fs.mkdirSync(p.dirname(dst),{recursive:true});fs.copyFileSync(src,dst);console.log('copied',src,'->',dst);\"",
     "start": "node --no-warnings=ExperimentalWarning dist/index.js"
   },
   "dependencies": {
