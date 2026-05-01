@@ -1,0 +1,134 @@
+// Reusable content-generation pipeline for a single video. Both the live
+// HTTP routes (videos/:id/summary, videos/:id/learning-content) and the
+// background generation queue (triggered when a user registers a channel)
+// share this code so we don't drift between paths.
+//
+// Each step is idempotent: if the row already has the field, we skip the
+// expensive Claude call. That makes it safe to call repeatedly without
+// burning tokens.
+
+import { db } from '../db/index.js';
+import { fetchTranscript } from './transcript.js';
+import { summarizeTranscript, generateLearningContent } from './claude.js';
+import { config } from '../config.js';
+
+type SummaryRow = {
+  one_line: string | null;
+  bullets_json: string | null;
+  keywords_json: string | null;
+  outline_json: string | null;
+  steps_json: string | null;
+  details_json: string | null;
+  quiz_json: string | null;
+  description: string | null;
+  hashtags_json: string | null;
+};
+
+export type GenerationResult = {
+  videoId: string;
+  summaryGenerated: boolean;  // true = called Claude, false = cache hit
+  learningGenerated: boolean;
+  skipped: boolean;            // entire video skipped (no transcript, etc.)
+  error?: string;
+};
+
+export async function ensureSummary(videoId: string): Promise<{ generated: boolean }> {
+  const cached = db
+    .prepare('SELECT one_line FROM summaries WHERE video_id = ?')
+    .get(videoId) as { one_line: string | null } | undefined;
+  if (cached?.one_line) return { generated: false };
+
+  const v = db
+    .prepare(
+      `SELECT v.title, c.title as channel_title FROM videos v
+       LEFT JOIN channels c ON c.id = v.channel_id WHERE v.id = ?`
+    )
+    .get(videoId) as { title: string; channel_title: string } | undefined;
+  if (!v) throw new Error(`video ${videoId} not found`);
+
+  const transcript = await fetchTranscript(videoId);
+  const result = await summarizeTranscript({
+    title: v.title,
+    channel: v.channel_title,
+    transcript,
+  });
+
+  db.prepare(
+    `INSERT OR REPLACE INTO summaries (video_id, one_line, bullets_json, keywords_json, model)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(
+    videoId,
+    result.oneLine,
+    JSON.stringify(result.bullets),
+    JSON.stringify(result.keywords),
+    config.anthropicModel
+  );
+  return { generated: true };
+}
+
+export async function ensureLearningContent(videoId: string): Promise<{ generated: boolean }> {
+  const row = db
+    .prepare(
+      `SELECT one_line, bullets_json, keywords_json,
+              outline_json, steps_json, details_json, quiz_json,
+              description, hashtags_json
+       FROM summaries WHERE video_id = ?`
+    )
+    .get(videoId) as SummaryRow | undefined;
+
+  if (!row?.one_line) throw new Error(`summary required first for ${videoId}`);
+
+  const isComplete = row.outline_json && row.steps_json && row.details_json && row.quiz_json;
+  if (isComplete) return { generated: false };
+
+  const v = db
+    .prepare('SELECT v.title, c.title as channel_title FROM videos v LEFT JOIN channels c ON c.id=v.channel_id WHERE v.id = ?')
+    .get(videoId) as { title: string; channel_title: string } | undefined;
+  if (!v) throw new Error(`video ${videoId} not found`);
+
+  const content = await generateLearningContent({
+    title: v.title,
+    channel: v.channel_title,
+    oneLine: row.one_line,
+    bullets: JSON.parse(row.bullets_json ?? '[]') as string[],
+    keywords: JSON.parse(row.keywords_json ?? '[]') as string[],
+  });
+
+  db.prepare(
+    `UPDATE summaries SET
+       description = ?, hashtags_json = ?, outline_json = ?,
+       steps_json = ?, details_json = ?, quiz_json = ?
+     WHERE video_id = ?`
+  ).run(
+    content.description,
+    JSON.stringify(content.hashtags),
+    JSON.stringify(content.outline),
+    JSON.stringify(content.steps),
+    JSON.stringify(content.details),
+    JSON.stringify(content.quiz),
+    videoId
+  );
+  return { generated: true };
+}
+
+/** Full pipeline: summary then learning content. Each step skipped if cached. */
+export async function generateAll(videoId: string): Promise<GenerationResult> {
+  try {
+    const s = await ensureSummary(videoId);
+    const l = await ensureLearningContent(videoId);
+    return {
+      videoId,
+      summaryGenerated: s.generated,
+      learningGenerated: l.generated,
+      skipped: false,
+    };
+  } catch (err) {
+    return {
+      videoId,
+      summaryGenerated: false,
+      learningGenerated: false,
+      skipped: true,
+      error: (err as Error).message,
+    };
+  }
+}

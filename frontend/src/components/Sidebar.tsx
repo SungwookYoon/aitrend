@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api, type Channel } from '../api/client';
 import { TipJar } from './TipJar';
 import { LoginButton } from './LoginButton';
+import { GenerationStatus } from './GenerationStatus';
 import {
   HomeIcon,
   TrendUpIcon,
@@ -117,6 +118,7 @@ export function Sidebar() {
           {crawlMsg}
         </div>
       )}
+      <GenerationStatus />
 
       <div className="mt-4 mx-1 border-t border-notion-border pt-3 space-y-2">
         <LoginButton compact />

@@ -143,6 +143,8 @@
   "crawl.refresh": "Crawl last 30 days",
   "crawl.running": "Crawling...",
   "crawl.done": "{{n}} videos updated",
+  "gen.running": "Generating AI content",
+  "gen.pending": "{{n}} queued",
   "discoverer.label": "Discovered by",
   "discoverer.anon": "Anonymous",
   "discoverer.system": "ductube team curation",

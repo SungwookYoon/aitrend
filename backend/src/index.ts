@@ -17,6 +17,7 @@ import { digestsRouter } from './routes/digests.js';
 import { statsRouter } from './routes/stats.js';
 import { authRouter } from './routes/auth.js';
 import { discoverersRouter } from './routes/discoverers.js';
+import { generationQueueRouter } from './routes/generationQueue.js';
 import { attachUser } from './middleware/auth.js';
 import { startWeeklyDigestCron } from './services/scheduler.js';
 
@@ -51,6 +52,7 @@ app.use('/api/digests', digestsRouter);
 app.use('/api/stats', statsRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/discoverers', discoverersRouter);
+app.use('/api/generation-queue', generationQueueRouter);
 
 startWeeklyDigestCron();
 

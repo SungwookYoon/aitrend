@@ -143,6 +143,8 @@
   "crawl.refresh": "최근 30일 크롤",
   "crawl.running": "크롤링 중...",
   "crawl.done": "{{n}}개 영상 갱신",
+  "gen.running": "AI 콘텐츠 생성 중",
+  "gen.pending": "대기열 {{n}}건",
   "discoverer.label": "발굴",
   "discoverer.anon": "익명",
   "discoverer.system": "ductube 팀 큐레이션",

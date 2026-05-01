@@ -143,6 +143,8 @@
   "crawl.refresh": "直近30日をクロール",
   "crawl.running": "クロール中...",
   "crawl.done": "{{n}}本更新",
+  "gen.running": "AIコンテンツ生成中",
+  "gen.pending": "待機 {{n}}件",
   "discoverer.label": "発掘",
   "discoverer.anon": "匿名",
   "discoverer.system": "ductubeチームのキュレーション",

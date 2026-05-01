@@ -4,6 +4,12 @@ import { resolveChannelByHandle, listChannelVideos } from '../services/youtube.j
 import { fetchChannelMeta } from '../services/ytdlp.js';
 import { discoverCandidates } from '../services/channelScorer.js';
 import { attachUser } from '../middleware/auth.js';
+import { enqueueMany } from '../services/generationQueue.js';
+
+// How many of the most-recent videos to auto-summarize when a user adds a
+// channel. Caps token spend (~$0.10 per video for Sonnet 4.6) while still
+// giving the discoverer a rich first-impression page.
+const AUTO_GEN_PER_CHANNEL = 3;
 
 export const channelsRouter = Router();
 
@@ -143,6 +149,24 @@ channelsRouter.post('/', attachUser, async (req, res) => {
         });
         tx();
         console.log(`[channels] crawled ${videos.length} videos for ${ch.handle}`);
+
+        // Auto-generate content for the discoverer. Take the N most-recent
+        // videos by published_at (DB ordering — RSS/yt-dlp may return out of
+        // order). The queue dedupes and skips cache hits, so a re-add of the
+        // same channel won't regenerate already-summarized videos.
+        const recent = db
+          .prepare(
+            `SELECT id FROM videos WHERE channel_id = ?
+             ORDER BY published_at DESC LIMIT ?`
+          )
+          .all(ch.id, AUTO_GEN_PER_CHANNEL) as Array<{ id: string }>;
+        const queued = enqueueMany(
+          recent.map((r) => r.id),
+          `channel:${ch.id}`
+        );
+        if (queued > 0) {
+          console.log(`[channels] queued ${queued} videos for auto-generation (${ch.handle})`);
+        }
       })
       .catch((err) => console.warn(`[channels] initial crawl failed for ${ch.handle}:`, err.message));
 

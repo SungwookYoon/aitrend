@@ -341,6 +341,29 @@ export const api = {
         { method: 'POST', body: JSON.stringify({ panels, style }) }
       ),
   },
+  generationQueue: {
+    status: () =>
+      req<{
+        running: boolean;
+        pending: number;
+        current: { videoId: string; source: string; elapsedMs: number } | null;
+        upcoming: Array<{ videoId: string; source: string }>;
+        recent: Array<{
+          videoId: string;
+          source: string;
+          summaryGenerated: boolean;
+          learningGenerated: boolean;
+          skipped: boolean;
+          error?: string;
+          finishedAt: string;
+        }>;
+      }>('/generation-queue/status'),
+    enqueue: (videoId: string) =>
+      req<{ queued: boolean; videoId: string }>('/generation-queue/enqueue', {
+        method: 'POST',
+        body: JSON.stringify({ videoId }),
+      }),
+  },
   discoverers: {
     list: () =>
       req<{
