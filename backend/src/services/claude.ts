@@ -81,7 +81,29 @@ async function callJson<T>(
     .join('\n');
   const m = text.match(/\{[\s\S]*\}/);
   if (!m) throw new Error('No JSON in Claude response');
-  return JSON.parse(m[0]) as T;
+
+  // Try strict parse first — that's the happy path. On failure, run a small
+  // repair pass that handles the two breakages we see in practice from
+  // Claude: (1) /* ... */ or // comments echoed back from the schema example,
+  // (2) trailing commas before ] or }. If that still fails, throw the
+  // original error with a snippet so we can debug.
+  try {
+    return JSON.parse(m[0]) as T;
+  } catch (err) {
+    const repaired = m[0]
+      .replace(/\/\*[\s\S]*?\*\//g, '')      // /* ... */ block comments
+      .replace(/(^|[^:])\/\/[^\n]*/g, '$1')   // // line comments (avoid breaking URLs)
+      .replace(/,(\s*[\]}])/g, '$1');         // trailing commas
+    try {
+      return JSON.parse(repaired) as T;
+    } catch (err2) {
+      const at = (err as Error).message.match(/position (\d+)/)?.[1];
+      const ctx = at ? m[0].slice(Math.max(0, +at - 80), +at + 80) : m[0].slice(0, 200);
+      throw new Error(
+        `Claude returned malformed JSON (${(err2 as Error).message}). Context: ...${ctx}...`
+      );
+    }
+  }
 }
 
 export async function summarizeTranscript(args: {
@@ -125,6 +147,10 @@ export async function generateLearningContent(args: {
   const system = `당신은 AI 트렌드 학습 큐레이터다. 영상 요약을 바탕으로 학습자가 체계적으로 따라갈 수 있는 학습 자료를 만든다.
 응답은 반드시 JSON 한 덩어리. 한국어로 작성. 각 섹션을 누락하지 말 것.`;
 
+  // Schema example uses prose annotations OUTSIDE the JSON instead of
+  // /* ... */ inside it — Claude tends to echo schema comments back into
+  // its output, and JSON.parse rejects them. Prose annotations are unambiguous
+  // for the model and don't pollute the response.
   const user = `다음 영상 요약으로 학습 자료를 생성하라.
 
 영상 제목: ${args.title}
@@ -135,36 +161,22 @@ export async function generateLearningContent(args: {
 핵심 bullets:
 ${args.bullets.map((b, i) => `${i + 1}. ${b}`).join('\n')}
 
-JSON 스키마 (정확히 이 키만):
+세부 요구사항:
+- description: 2~3문장으로 영상 소개
+- hashtags: 5~10개, 영문/한글 혼용
+- outline: 4~6개 그룹. emoji는 🎯 🛠️ 📊 ⚙️ 🚀 💡 🔥 📚 🌐 🤖 중에서 적절히 선택. 각 그룹 bullets 3~5개
+- steps: 5~10개 단계, title은 15자 이내
+- details: steps와 동일한 개수, n 값 일치, bullets 3~5개
+- quiz: 정확히 5문항, choices 4개 보기, answerIdx는 0~3
+
+응답은 정확히 다음 JSON 스키마. 주석/설명 금지, JSON 한 덩어리만 출력:
 {
-  "description": "영상에 대한 2~3문장 소개",
-  "hashtags": ["관련 해시태그 5~10개, 영문/한글 혼용"],
-  "outline": [
-    {"emoji": "🎯", "label": "핵심 토픽 라벨", "bullets": ["3~5개의 짧은 사실/포인트"]}
-    /* 4~6개 그룹. 각 그룹마다 적절한 emoji 선택 (🎯 🛠️ 📊 ⚙️ 🚀 💡 🔥 📚 🌐 🤖 등) */
-  ],
-  "steps": [
-    {"n": 1, "title": "학습자가 따라갈 단계 1줄 제목 (15자 이내)"}
-    /* 5~10개 단계 */
-  ],
-  "details": [
-    {
-      "n": 1,
-      "title": "단계와 매칭되는 상세 섹션 제목",
-      "oneLine": "이 섹션의 한 줄 핵심",
-      "bullets": ["구체적 액션·팩트 3~5개"]
-    }
-    /* steps와 같은 개수, n 일치 */
-  ],
-  "quiz": [
-    {
-      "q": "객관식 질문",
-      "choices": ["A 보기", "B 보기", "C 보기", "D 보기"],
-      "answerIdx": 1,
-      "explanation": "왜 이게 정답인지 1~2문장 해설"
-    }
-    /* 정확히 5문항. answerIdx는 0~3 */
-  ]
+  "description": "...",
+  "hashtags": ["..."],
+  "outline": [{"emoji": "🎯", "label": "...", "bullets": ["..."]}],
+  "steps": [{"n": 1, "title": "..."}],
+  "details": [{"n": 1, "title": "...", "oneLine": "...", "bullets": ["..."]}],
+  "quiz": [{"q": "...", "choices": ["A", "B", "C", "D"], "answerIdx": 1, "explanation": "..."}]
 }`;
   return callJson<LearningContent>(system, user, 4000, 'learning');
 }
