@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { db } from '../db/index.js';
-import { generateLearningContent, type LearningContent } from '../services/claude.js';
+import { type LearningContent } from '../services/claude.js';
 import { translateCached, parseLang } from '../services/translate.js';
+import { ensureLearningContent } from '../services/videoContent.js';
 import { config } from '../config.js';
 
 export const learningContentRouter = Router();
@@ -22,6 +23,23 @@ learningContentRouter.get('/videos/:id/learning-content', async (req, res) => {
   try {
     const id = req.params.id;
     const lang = parseLang(req.query.lang);
+
+    // ?refresh=1 forces regeneration. Wipe the learning fields and any
+    // translation cache so the next ensureLearningContent call re-runs Claude.
+    if (req.query.refresh === '1') {
+      db.prepare(
+        `UPDATE summaries SET description = NULL, hashtags_json = NULL,
+           outline_json = NULL, steps_json = NULL, details_json = NULL, quiz_json = NULL
+         WHERE video_id = ?`
+      ).run(id);
+      db.prepare("DELETE FROM translations WHERE scope = 'learning' AND ref_id = ?").run(id);
+      db.prepare("DELETE FROM translations WHERE scope = 'summary' AND ref_id = ?").run(id);
+    }
+
+    // ensureLearningContent dedupes concurrent requests (no double-billing on
+    // a popular new video) and is idempotent (cache hit = zero tokens).
+    const { generated } = await ensureLearningContent(id);
+
     const row = db
       .prepare(
         `SELECT one_line, bullets_json, keywords_json,
@@ -29,61 +47,16 @@ learningContentRouter.get('/videos/:id/learning-content', async (req, res) => {
          FROM summaries WHERE video_id = ?`
       )
       .get(id) as SummaryRow | undefined;
-    if (!row) return res.status(404).json({ error: 'summary required first' });
+    if (!row) return res.status(500).json({ error: 'learning content missing after ensure' });
 
-    const v = db
-      .prepare('SELECT v.title, c.title as channel_title FROM videos v LEFT JOIN channels c ON c.id=v.channel_id WHERE v.id = ?')
-      .get(id) as { title: string; channel_title: string } | undefined;
-    if (!v) return res.status(404).json({ error: 'video not found' });
-
-    const isComplete =
-      row.outline_json && row.steps_json && row.details_json && row.quiz_json;
-
-    if (isComplete && req.query.refresh !== '1') {
-      const base = parseRow(row);
-      const localized = await translateCached({
-        scope: 'learning',
-        refId: id,
-        lang,
-        payload: base,
-      });
-      return res.json({ ...localized, lang });
-    }
-
-    const content = await generateLearningContent({
-      title: v.title,
-      channel: v.channel_title,
-      oneLine: row.one_line,
-      bullets: JSON.parse(row.bullets_json) as string[],
-      keywords: JSON.parse(row.keywords_json) as string[],
-    });
-
-    db.prepare(
-      `UPDATE summaries SET
-         description = ?, hashtags_json = ?, outline_json = ?,
-         steps_json = ?, details_json = ?, quiz_json = ?
-       WHERE video_id = ?`
-    ).run(
-      content.description,
-      JSON.stringify(content.hashtags),
-      JSON.stringify(content.outline),
-      JSON.stringify(content.steps),
-      JSON.stringify(content.details),
-      JSON.stringify(content.quiz),
-      id
-    );
-
-    // Invalidate stale translations after a regenerate
-    db.prepare("DELETE FROM translations WHERE scope = 'learning' AND ref_id = ?").run(id);
-    db.prepare("DELETE FROM translations WHERE scope = 'summary' AND ref_id = ?").run(id);
-
+    const base = parseRow(row);
     const localized = await translateCached({
       scope: 'learning',
       refId: id,
       lang,
-      payload: content,
+      payload: base,
     });
-    res.json({ ...localized, lang, model: config.anthropicModel, generated: true });
+    res.json({ ...localized, lang, model: config.anthropicModel, generated });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: (err as Error).message });

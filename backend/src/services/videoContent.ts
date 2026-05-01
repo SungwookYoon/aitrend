@@ -6,11 +6,20 @@
 // Each step is idempotent: if the row already has the field, we skip the
 // expensive Claude call. That makes it safe to call repeatedly without
 // burning tokens.
+//
+// Inflight dedupe: when a popular new video gets hit by N concurrent
+// requests before any has cached, we'd call Claude N times and only one
+// result wins the INSERT — paying N× for a single row. The two inflight
+// Maps below memoize the in-progress Promise per video id so siblings
+// await the same call instead of duplicating it.
 
 import { db } from '../db/index.js';
 import { fetchTranscript } from './transcript.js';
 import { summarizeTranscript, generateLearningContent } from './claude.js';
 import { config } from '../config.js';
+
+const summaryInflight = new Map<string, Promise<{ generated: boolean }>>();
+const learningInflight = new Map<string, Promise<{ generated: boolean }>>();
 
 type SummaryRow = {
   one_line: string | null;
@@ -32,7 +41,15 @@ export type GenerationResult = {
   error?: string;
 };
 
-export async function ensureSummary(videoId: string): Promise<{ generated: boolean }> {
+export function ensureSummary(videoId: string): Promise<{ generated: boolean }> {
+  const existing = summaryInflight.get(videoId);
+  if (existing) return existing;
+  const p = doEnsureSummary(videoId).finally(() => summaryInflight.delete(videoId));
+  summaryInflight.set(videoId, p);
+  return p;
+}
+
+async function doEnsureSummary(videoId: string): Promise<{ generated: boolean }> {
   const cached = db
     .prepare('SELECT one_line FROM summaries WHERE video_id = ?')
     .get(videoId) as { one_line: string | null } | undefined;
@@ -66,7 +83,15 @@ export async function ensureSummary(videoId: string): Promise<{ generated: boole
   return { generated: true };
 }
 
-export async function ensureLearningContent(videoId: string): Promise<{ generated: boolean }> {
+export function ensureLearningContent(videoId: string): Promise<{ generated: boolean }> {
+  const existing = learningInflight.get(videoId);
+  if (existing) return existing;
+  const p = doEnsureLearningContent(videoId).finally(() => learningInflight.delete(videoId));
+  learningInflight.set(videoId, p);
+  return p;
+}
+
+async function doEnsureLearningContent(videoId: string): Promise<{ generated: boolean }> {
   const row = db
     .prepare(
       `SELECT one_line, bullets_json, keywords_json,

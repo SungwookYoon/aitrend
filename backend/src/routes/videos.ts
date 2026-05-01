@@ -1,11 +1,19 @@
 import { Router } from 'express';
 import { db } from '../db/index.js';
-import { fetchTranscript } from '../services/transcript.js';
-import { summarizeTranscript } from '../services/claude.js';
 import { translateCached, translateBatch, parseLang, type Lang } from '../services/translate.js';
 import { requireAdmin, requirePro } from '../middleware/auth.js';
 import { generateVideoPdf } from '../services/videoPdf.js';
+import { ensureSummary } from '../services/videoContent.js';
 import { config } from '../config.js';
+
+type CachedSummary = {
+  one_line: string;
+  bullets_json: string;
+  keywords_json: string;
+  model: string;
+  curator_note: string | null;
+  curator_note_at: string | null;
+};
 
 export const videosRouter = Router();
 
@@ -66,71 +74,36 @@ videosRouter.get('/:id/summary', async (req, res) => {
   try {
     const id = req.params.id;
     const lang = parseLang(req.query.lang);
-    const cached = db.prepare('SELECT * FROM summaries WHERE video_id = ?').get(id) as
-      | {
-          one_line: string;
-          bullets_json: string;
-          keywords_json: string;
-          model: string;
-          curator_note: string | null;
-          curator_note_at: string | null;
-        }
-      | undefined;
-    if (cached) {
-      const base = {
-        oneLine: cached.one_line,
-        bullets: JSON.parse(cached.bullets_json) as string[],
-        keywords: JSON.parse(cached.keywords_json) as string[],
-      };
-      const localized = await translateCached({
-        scope: 'summary',
-        refId: id,
-        lang,
-        payload: base,
-      });
-      return res.json({
-        videoId: id,
-        ...localized,
-        // Curator note is intentionally NOT translated — it's the human voice.
-        curatorNote: cached.curator_note,
-        curatorNoteAt: cached.curator_note_at,
-        lang,
-        model: cached.model,
-        cached: true,
-      });
-    }
 
-    const v = db
-      .prepare(
-        `SELECT v.*, c.title as channel_title FROM videos v
-         LEFT JOIN channels c ON c.id = v.channel_id WHERE v.id = ?`
-      )
-      .get(id) as { title: string; channel_title: string } | undefined;
-    if (!v) return res.status(404).json({ error: 'video not found' });
+    // ensureSummary is the single entry point — it caches, dedupes concurrent
+    // requests in-memory, and only calls Claude on a real cache miss.
+    const { generated } = await ensureSummary(id);
 
-    const transcript = await fetchTranscript(id);
-    const result = await summarizeTranscript({
-      title: v.title,
-      channel: v.channel_title,
-      transcript,
+    const row = db
+      .prepare('SELECT * FROM summaries WHERE video_id = ?')
+      .get(id) as CachedSummary | undefined;
+    if (!row) return res.status(500).json({ error: 'summary missing after ensureSummary' });
+
+    const base = {
+      oneLine: row.one_line,
+      bullets: JSON.parse(row.bullets_json) as string[],
+      keywords: JSON.parse(row.keywords_json) as string[],
+    };
+    const localized = await translateCached({
+      scope: 'summary',
+      refId: id,
+      lang,
+      payload: base,
     });
-
-    db.prepare(
-      'INSERT OR REPLACE INTO summaries (video_id, one_line, bullets_json, keywords_json, model) VALUES (?, ?, ?, ?, ?)'
-    ).run(
-      id,
-      result.oneLine,
-      JSON.stringify(result.bullets),
-      JSON.stringify(result.keywords),
-      config.anthropicModel
-    );
-    const localized = await translateCached({ scope: 'summary', refId: id, lang, payload: result });
     res.json({
       videoId: id,
       ...localized,
+      // Curator note is intentionally NOT translated — it's the human voice.
+      curatorNote: row.curator_note,
+      curatorNoteAt: row.curator_note_at,
       lang,
-      model: config.anthropicModel,
-      cached: false,
+      model: row.model,
+      cached: !generated,
     });
   } catch (err) {
     console.error(err);
@@ -188,32 +161,27 @@ videosRouter.get('/:id/pdf', requirePro, async (req, res) => {
 videosRouter.post('/:id/refresh-summary', async (req, res) => {
   try {
     const id = req.params.id;
+    // Wipe both the cache AND any cached translations — they were generated
+    // from the now-stale summary and would otherwise show old content under
+    // language toggle.
     db.prepare('DELETE FROM summaries WHERE video_id = ?').run(id);
+    db.prepare("DELETE FROM translations WHERE scope = 'summary' AND ref_id = ?").run(id);
+    db.prepare("DELETE FROM translations WHERE scope = 'learning' AND ref_id = ?").run(id);
 
-    const v = db
-      .prepare(
-        `SELECT v.*, c.title as channel_title FROM videos v
-         LEFT JOIN channels c ON c.id = v.channel_id WHERE v.id = ?`
-      )
-      .get(id) as { title: string; channel_title: string } | undefined;
-    if (!v) return res.status(404).json({ error: 'video not found' });
+    await ensureSummary(id);
+    const row = db
+      .prepare('SELECT * FROM summaries WHERE video_id = ?')
+      .get(id) as CachedSummary | undefined;
+    if (!row) return res.status(500).json({ error: 'summary missing after refresh' });
 
-    const transcript = await fetchTranscript(id);
-    const result = await summarizeTranscript({
-      title: v.title,
-      channel: v.channel_title,
-      transcript,
+    res.json({
+      videoId: id,
+      oneLine: row.one_line,
+      bullets: JSON.parse(row.bullets_json) as string[],
+      keywords: JSON.parse(row.keywords_json) as string[],
+      model: row.model,
+      cached: false,
     });
-    db.prepare(
-      'INSERT OR REPLACE INTO summaries (video_id, one_line, bullets_json, keywords_json, model) VALUES (?, ?, ?, ?, ?)'
-    ).run(
-      id,
-      result.oneLine,
-      JSON.stringify(result.bullets),
-      JSON.stringify(result.keywords),
-      config.anthropicModel
-    );
-    res.json({ videoId: id, ...result, model: config.anthropicModel, cached: false });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: (err as Error).message });
