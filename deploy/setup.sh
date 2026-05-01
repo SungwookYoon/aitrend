@@ -69,12 +69,17 @@ fi
 echo "==> Cloning / updating repo at $APP_DIR"
 if [[ ! -d "$APP_DIR/.git" ]]; then
   rm -rf "$APP_DIR"
+  # Pre-create the dir owned by the app user — /opt is root-owned and clone
+  # would otherwise fail with "Permission denied".
+  install -d -o "$APP_USER" -g "$APP_USER" -m 0755 "$APP_DIR"
   sudo -u "$APP_USER" -H git clone "$REPO" "$APP_DIR"
 else
   sudo -u "$APP_USER" -H git -C "$APP_DIR" fetch --all
   sudo -u "$APP_USER" -H git -C "$APP_DIR" reset --hard origin/main || \
   sudo -u "$APP_USER" -H git -C "$APP_DIR" pull
 fi
+# Defensive ownership fix in case earlier runs left files owned by root
+chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
 echo "==> Installing npm dependencies"
 sudo -u "$APP_USER" -H bash -c "cd $APP_DIR && npm install --no-audit --no-fund"
