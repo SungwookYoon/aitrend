@@ -4,7 +4,7 @@ import {
   type YtChannelInfo,
   type YtVideoInfo,
 } from './ytdlp.js';
-import { listRecentVideosRss } from './youtubeRss.js';
+import { listRecentVideosRss, resolveChannelHttp } from './youtubeRss.js';
 
 export type YtChannel = {
   id: string;
@@ -24,6 +24,23 @@ export type YtVideo = {
 };
 
 export async function resolveChannelByHandle(handle: string): Promise<YtChannel | null> {
+  // HTTP scrape first — works on cloud IPs where yt-dlp gets the bot prompt.
+  // yt-dlp stays as a dev / private-network fallback (and copes with edge
+  // cases like channels redirecting from legacy /c/ or /user/ URLs).
+  try {
+    const r = await resolveChannelHttp(handle);
+    if (r) {
+      return {
+        id: r.id,
+        title: r.title,
+        handle: r.handle,
+        thumbnail: r.thumbnail ?? '',
+      };
+    }
+  } catch (err) {
+    console.warn(`[youtube] resolveChannelHttp failed for ${handle}:`, (err as Error).message);
+  }
+
   const r: YtChannelInfo | null = await resolveChannelYtdlp(handle);
   if (!r) return null;
   return {
