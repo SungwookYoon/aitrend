@@ -18,6 +18,17 @@ REPO="${AITREND_REPO:-}"
 DOMAIN="${AITREND_DOMAIN:-}"
 APP_USER="${AITREND_USER:-aitrend}"
 APP_DIR="/opt/aitrend"
+ENV_FILE="/etc/aitrend.env"
+
+# Persist AITREND_DOMAIN (and REPO) across re-runs. Auto-deploy fires setup.sh
+# on every push without re-passing env vars — without this file the Caddyfile
+# would silently fall back to :80 on each redeploy and HTTPS would die.
+if [[ -f "$ENV_FILE" ]]; then
+  # shellcheck disable=SC1090
+  set -a; source "$ENV_FILE"; set +a
+  REPO="${REPO:-${AITREND_REPO:-}}"
+  DOMAIN="${DOMAIN:-${AITREND_DOMAIN:-}}"
+fi
 
 # REPO is only needed for the *first* clone. Re-runs (including the auto-deploy
 # timer) operate on the existing checkout and use whatever origin URL is already
@@ -26,6 +37,14 @@ if [[ -z "$REPO" && ! -d "$APP_DIR/.git" ]]; then
   echo "ERROR: AITREND_REPO is required (git URL) for the first install"
   exit 1
 fi
+
+# Save what we know to the env file so the next re-run picks it up automatically.
+{
+  [[ -n "$REPO" ]]   && echo "AITREND_REPO=$REPO"
+  [[ -n "$DOMAIN" ]] && echo "AITREND_DOMAIN=$DOMAIN"
+  echo "AITREND_USER=$APP_USER"
+} > "$ENV_FILE"
+chmod 0644 "$ENV_FILE"
 
 echo "==> Updating system"
 DEBIAN_FRONTEND=noninteractive apt-get update -y
