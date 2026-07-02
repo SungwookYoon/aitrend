@@ -42,13 +42,18 @@ type Props = {
 };
 
 /**
- * Isolated YouTube embed. Memoized on videoId so the iframe never remounts
- * across parent re-renders (e.g., when lazy learning content arrives).
+ * Isolated YouTube embed. Memoized on videoId so it never rebuilds across
+ * parent re-renders (e.g., when lazy learning content arrives).
  *
- * If onTimeUpdate is provided, the YT IFrame API is loaded and polled at 1Hz.
+ * The YT IFrame API *builds* the iframe itself from an empty host node, given
+ * the videoId. We deliberately do NOT pre-render an `<iframe src=...>` and then
+ * wrap it: on SPA navigation the API script is already loaded, so the wrap
+ * would fire the same tick the iframe is inserted, colliding with the iframe's
+ * own load and leaving the player stuck until a full reload. Letting the API
+ * own the iframe from the start removes that race.
  */
 function PlayerInner({ videoId, title, onTimeUpdate }: Props) {
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
   const onTimeRef = useRef(onTimeUpdate);
 
@@ -58,15 +63,31 @@ function PlayerInner({ videoId, title, onTimeUpdate }: Props) {
   });
 
   useEffect(() => {
-    if (!onTimeUpdate) return;
     let cancelled = false;
     let pollHandle: number | undefined;
 
     (async () => {
       await ensureYouTubeAPI();
-      if (cancelled || !iframeRef.current || !window.YT?.Player) return;
+      if (cancelled || !hostRef.current || !window.YT?.Player) return;
+
+      // The API replaces the target node with its own iframe, which conflicts
+      // with React's ownership of hostRef. So give it a disposable child we
+      // create and remove ourselves.
+      const mount = document.createElement('div');
+      mount.style.width = '100%';
+      mount.style.height = '100%';
+      hostRef.current.appendChild(mount);
+
       try {
-        playerRef.current = new window.YT.Player(iframeRef.current, {
+        playerRef.current = new window.YT.Player(mount, {
+          videoId,
+          host: 'https://www.youtube.com',
+          playerVars: {
+            enablejsapi: 1,
+            origin: window.location.origin,
+            playsinline: 1,
+            rel: 0,
+          },
           events: {
             onReady: () => {
               // Register seek capability so any UI element can jump the playhead.
@@ -78,6 +99,7 @@ function PlayerInner({ videoId, title, onTimeUpdate }: Props) {
                   /* silenced */
                 }
               });
+              if (!onTimeRef.current) return;
               pollHandle = window.setInterval(() => {
                 if (cancelled) return;
                 try {
@@ -106,24 +128,17 @@ function PlayerInner({ videoId, title, onTimeUpdate }: Props) {
         /* ignore */
       }
       playerRef.current = null;
+      // Drop the API-created iframe so the next videoId starts clean.
+      if (hostRef.current) hostRef.current.innerHTML = '';
     };
   }, [videoId]);
 
-  const src =
-    `https://www.youtube.com/embed/${videoId}?enablejsapi=1` +
-    `&origin=${encodeURIComponent(window.location.origin)}`;
-
   return (
-    <div className="aspect-video bg-black rounded-md overflow-hidden">
-      <iframe
-        ref={iframeRef}
-        src={src}
-        title={title}
-        className="w-full h-full"
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-        allowFullScreen
-      />
-    </div>
+    <div
+      className="aspect-video bg-black rounded-md overflow-hidden"
+      ref={hostRef}
+      title={title}
+    />
   );
 }
 

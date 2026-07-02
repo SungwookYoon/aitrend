@@ -92,16 +92,26 @@ export function ensureLearningContent(videoId: string): Promise<{ generated: boo
 }
 
 async function doEnsureLearningContent(videoId: string): Promise<{ generated: boolean }> {
-  const row = db
-    .prepare(
-      `SELECT one_line, bullets_json, keywords_json,
-              outline_json, steps_json, details_json, quiz_json,
-              description, hashtags_json
-       FROM summaries WHERE video_id = ?`
-    )
-    .get(videoId) as SummaryRow | undefined;
+  const readRow = () =>
+    db
+      .prepare(
+        `SELECT one_line, bullets_json, keywords_json,
+                outline_json, steps_json, details_json, quiz_json,
+                description, hashtags_json
+         FROM summaries WHERE video_id = ?`
+      )
+      .get(videoId) as SummaryRow | undefined;
 
-  if (!row?.one_line) throw new Error(`summary required first for ${videoId}`);
+  let row = readRow();
+
+  // Learning content builds on the summary. If it isn't there yet (e.g. the
+  // user opened a video that was never summarized), generate the summary first
+  // instead of 500-ing. ensureSummary dedupes/caches, so this is cheap on a hit.
+  if (!row?.one_line) {
+    await ensureSummary(videoId);
+    row = readRow();
+    if (!row?.one_line) throw new Error(`summary required first for ${videoId}`);
+  }
 
   // Strict completeness: each JSON column must parse to a NON-empty array.
   // Old code treated the literal string '[]' as truthy and marked the row

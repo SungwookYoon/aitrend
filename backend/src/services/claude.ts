@@ -63,23 +63,41 @@ async function callJson<T>(
   operation: Operation = 'summary'
 ): Promise<T> {
   if (!client) throw new Error('Claude client not initialized (mock mode)');
-  const res = await client.messages.create({
-    model: config.anthropicModel,
-    max_tokens: maxTokens,
-    system,
-    messages: [{ role: 'user', content: user }],
-  });
-  recordClaudeCall({
-    operation,
-    model: config.anthropicModel,
-    inputTokens: res.usage?.input_tokens ?? 0,
-    outputTokens: res.usage?.output_tokens ?? 0,
-  });
-  const text = res.content
-    .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-    .map((b) => b.text)
-    .join('\n');
-  const m = text.match(/\{[\s\S]*\}/);
+
+  // When the transcript is thin/empty (e.g. yt-dlp got rate-limited), Claude
+  // sometimes replies in prose ("자막이 없어 요약할 수 없습니다") with no JSON at
+  // all. Retry once with a forceful JSON-only nudge before giving up.
+  let m: RegExpMatchArray | null = null;
+  for (let attempt = 0; attempt < 2 && !m; attempt++) {
+    const content =
+      attempt === 0
+        ? user
+        : `${user}\n\n반드시 위 스키마의 JSON 객체 하나만 출력하라. 자료가 부족하면 제목·키워드만으로 합리적으로 채워라. 설명·사과·코드펜스 금지.`;
+    const res = await client.messages.create({
+      model: config.anthropicModel,
+      max_tokens: maxTokens,
+      system,
+      messages: [{ role: 'user', content }],
+    });
+    recordClaudeCall({
+      operation,
+      model: config.anthropicModel,
+      inputTokens: res.usage?.input_tokens ?? 0,
+      outputTokens: res.usage?.output_tokens ?? 0,
+    });
+    // A max_tokens stop means the JSON was cut off mid-structure — surface that
+    // clearly instead of letting it fall through as a generic parse failure.
+    if (res.stop_reason === 'max_tokens') {
+      throw new Error(
+        `Claude response truncated at max_tokens=${maxTokens} (operation=${operation}); raise the limit.`
+      );
+    }
+    const text = res.content
+      .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+      .map((b) => b.text)
+      .join('\n');
+    m = text.match(/\{[\s\S]*\}/);
+  }
   if (!m) throw new Error('No JSON in Claude response');
 
   // Try strict parse first — that's the happy path. On failure, run a small
@@ -178,7 +196,11 @@ ${args.bullets.map((b, i) => `${i + 1}. ${b}`).join('\n')}
   "details": [{"n": 1, "title": "...", "oneLine": "...", "bullets": ["..."]}],
   "quiz": [{"q": "...", "choices": ["A", "B", "C", "D"], "answerIdx": 1, "explanation": "..."}]
 }`;
-  return callJson<LearningContent>(system, user, 4000, 'learning');
+  // Korean learning content (description + hashtags + 4-6 outline groups +
+  // 5-10 steps + matching details + 5 quiz items with explanations) routinely
+  // exceeds 4k output tokens; the old limit truncated the JSON mid-array and
+  // parsing failed. 8k leaves comfortable headroom.
+  return callJson<LearningContent>(system, user, 8000, 'learning');
 }
 
 function mockLearningContent(args: {

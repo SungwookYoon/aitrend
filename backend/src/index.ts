@@ -1,5 +1,8 @@
 import express from 'express';
 import cors from 'cors';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { config, mockMode } from './config.js';
 import { db } from './db/index.js';
 import { seedIfEmpty } from './db/seed.js';
@@ -55,6 +58,33 @@ app.use('/api/discoverers', discoverersRouter);
 app.use('/api/generation-queue', generationQueueRouter);
 
 startWeeklyDigestCron();
+
+// In production, serve the built SPA from this same port so a single tunnel /
+// reverse-proxy hostname covers both the API (/api/*) and the static frontend.
+// No-op in dev (dist absent) — Vite serves the frontend and proxies /api.
+const repoRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../..',
+);
+
+// Standalone teaching material (Gyeongbuk AI workshop). Self-contained static
+// page served alongside the app so a computer lab can reach it by one URL.
+// Mounted before the SPA fallback so /workshop/* isn't swallowed by index.html.
+const workshopDir = path.join(repoRoot, 'workshop');
+if (fs.existsSync(path.join(workshopDir, 'index.html'))) {
+  console.log(`[static] serving workshop from ${workshopDir} at /workshop`);
+  app.use('/workshop', express.static(workshopDir));
+}
+
+const frontendDist = path.join(repoRoot, 'frontend/dist');
+if (fs.existsSync(path.join(frontendDist, 'index.html'))) {
+  console.log(`[static] serving SPA from ${frontendDist}`);
+  app.use(express.static(frontendDist));
+  // SPA fallback for client-side routes; never shadow the API.
+  app.get(/^(?!\/api\/).*/, (_req, res) => {
+    res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+}
 
 app.listen(config.port, () => {
   console.log(`[aitrend] backend on http://localhost:${config.port}`);

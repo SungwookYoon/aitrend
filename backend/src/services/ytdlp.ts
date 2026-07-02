@@ -211,22 +211,31 @@ export async function fetchTranscript(videoId: string): Promise<string> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aitrend-sub-'));
   try {
     const url = `https://www.youtube.com/watch?v=${videoId}`;
-    const r = await run(
-      [
-        '--no-warnings',
-        '--skip-download',
-        '--write-subs',
-        '--write-auto-subs',
-        '--sub-format',
-        'vtt',
-        '--sub-langs',
-        'ko,ko-orig,en,en-orig',
-        '--output',
-        path.join(tmp, '%(id)s.%(ext)s'),
-        url,
-      ],
-      { timeoutMs: 60_000 }
-    );
+    // A missing yt-dlp binary (ENOENT) or a timeout rejects here. Treat that the
+    // same as "no transcript available" — callers (summarization) already cope
+    // with an empty string, so a missing optional dependency must not 500.
+    let r: { stdout: string; stderr: string; code: number };
+    try {
+      r = await run(
+        [
+          '--no-warnings',
+          '--skip-download',
+          '--write-subs',
+          '--write-auto-subs',
+          '--sub-format',
+          'vtt',
+          '--sub-langs',
+          'ko,ko-orig,en,en-orig',
+          '--output',
+          path.join(tmp, '%(id)s.%(ext)s'),
+          url,
+        ],
+        { timeoutMs: 60_000 }
+      );
+    } catch (err) {
+      console.warn(`[transcript] yt-dlp unavailable for ${videoId}: ${(err as Error).message}`);
+      return '';
+    }
     if (r.code !== 0 && !fs.existsSync(tmp)) return '';
 
     const files = fs
