@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { Home } from './pages/Home';
+import { HomeV2 } from './pages/HomeV2';
+import { V2Chrome } from './components/V2Chrome';
 import { ChannelPage } from './pages/Channel';
 import { VideoPage } from './pages/Video';
 import { Trends } from './pages/Trends';
@@ -39,6 +41,42 @@ function MobileNavCloser({ isMobile, close }: { isMobile: boolean; close: () => 
 
 function isMobileNow() {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
+}
+
+/**
+ * Renders the standalone v2 layout at /v2 (no sidebar/header shell), otherwise
+ * the normal app chrome. Kept as a location gate rather than a nested <Routes>
+ * so the v2 page can own the full viewport without the descendant-routes
+ * base-path gotcha.
+ */
+function ShellGate({ children }: { children: React.ReactNode }) {
+  const loc = useLocation();
+  if (loc.pathname.startsWith('/v2')) {
+    // Top-level (not nested) Routes with absolute paths — no base-path gotcha.
+    // Trends/Video reuse the existing page components inside the v2 chrome.
+    return (
+      <Routes>
+        <Route path="/v2" element={<HomeV2 />} />
+        <Route
+          path="/v2/trends"
+          element={
+            <V2Chrome>
+              <Trends />
+            </V2Chrome>
+          }
+        />
+        <Route
+          path="/v2/video/:id"
+          element={
+            <V2Chrome>
+              <VideoPage />
+            </V2Chrome>
+          }
+        />
+      </Routes>
+    );
+  }
+  return <>{children}</>;
 }
 
 export default function App() {
@@ -98,6 +136,7 @@ export default function App() {
     >
       <PvTracker />
       <MobileNavCloser isMobile={isMobile} close={() => setSidebarOpen(false)} />
+      <ShellGate>
       <div className="h-full flex flex-col">
         <Header
           mock={mock}
@@ -149,6 +188,7 @@ export default function App() {
           </main>
         </div>
       </div>
+      </ShellGate>
       <GlobalPlayer />
     </BrowserRouter>
   );
